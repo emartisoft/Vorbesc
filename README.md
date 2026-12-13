@@ -46,8 +46,9 @@ right-hand panel, opened from the slim icon rail.
 
 The interface is available in **Turkish**, **English**, and **Romanian**.
 Choose a language from **Menu → Interface language**. The preference is saved
-and restored when the application starts. Turkish is used for existing
-settings files that do not yet contain a language preference.
+to `%APPDATA%\vorbesc\settings.toml` and restored when the application starts.
+English is the default; an explicitly saved language choice is retained, and
+the legacy Turkish default is migrated to English.
 
 ## AI (Ollama)
 

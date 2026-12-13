@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Language {
-    #[default]
     Turkish,
+    #[default]
     English,
     Romanian,
 }
@@ -877,7 +877,7 @@ mod tests {
                 .language,
             Language::Romanian
         );
-        assert_eq!(Language::default(), Language::Turkish);
+        assert_eq!(Language::default(), Language::English);
     }
 
     #[test]
@@ -892,6 +892,10 @@ mod tests {
             "Scrieți un mesaj mai jos pentru a primi un răspuns în flux de la modelul „llama3”."
         );
         assert_eq!(tr(Language::Turkish, "Not Defteri"), "Not Defteri");
+        assert_eq!(tr(Language::English, "Menü"), "Menu");
+        assert_eq!(tr(Language::Romanian, "Menü"), "Meniu");
+        assert_eq!(tr(Language::Romanian, "Arayüz dili"), "Limba interfeței");
+        assert_eq!(tr(Language::Romanian, "Ayarlar"), "Setări");
         assert_eq!(
             default_system_prompt(Language::English),
             "Write replies in English. Use Markdown syntax. Show Romanian text in blue. Do not include pronunciation guides."

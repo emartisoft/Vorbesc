@@ -29,6 +29,8 @@ pub struct AppSettings {
     pub volume: f32,
     pub dark: bool,
     pub language: Language,
+    /// Marks a language chosen in the interface rather than a legacy default.
+    pub language_selected: bool,
     /// Whether the Konuş side panel is open on the right.
     pub speak_open: bool,
     /// Whether the Markdown notebook tab is available in the right-hand panel.
@@ -58,19 +60,18 @@ pub struct AppSettings {
     pub ai_system_prompt: String,
 }
 
-/// The prompt Vorbesc ships with. Models are asked for Turkish Markdown with
-/// Romanian text in blue and no pronunciation notes; the transcript renders
-/// the replies with egui_commonmark.
-pub const DEFAULT_SYSTEM_PROMPT: &str = "Yanıtları türkçe yaz. markdown olarak syntax kullan. \
-     rumence metinleri mavi renkte yaz. telaffuz yazma.";
+/// The prompt Vorbesc ships with for the default English interface.
+pub const DEFAULT_SYSTEM_PROMPT: &str = "Write replies in English. Use Markdown syntax. \
+     Show Romanian text in blue. Do not include pronunciation guides.";
 
 /// Prompts earlier releases shipped. A settings file still carrying one of
-/// them is moved to [`DEFAULT_SYSTEM_PROMPT`] on load; a prompt the user edited
-/// is left alone.
+/// them is moved to the selected language's built-in default on load; a prompt
+/// the user edited is left alone.
 const LEGACY_SYSTEM_PROMPT: &str = "Sen yardımcı, kısa ve net yanıtlar veren bir asistansın. \
      Yanıtlarını Türkçe yaz; kod örneklerini markdown kod blokları içinde ver.";
 
 const PREVIOUS_SYSTEM_PROMPTS: &[&str] = &[
+    "Yanıtları türkçe yaz. markdown olarak syntax kullan. rumence metinleri mavi renkte yaz. telaffuz yazma.",
     "Yanıtları türkçe yaz. markdown olarak syntax kullan. renkli içerik, kod blokları, \
      maddeler, kalın, italik vb.",
     "Yanıtları türkçe yaz. markdown olarak syntax kullan. renkli içerik, kod blokları, \
@@ -94,7 +95,8 @@ impl Default for AppSettings {
             speaker_id: 0,
             volume: 1.0,
             dark: true,
-            language: Language::Turkish,
+            language: Language::English,
+            language_selected: false,
             speak_open: true,
             notes_open: true,
             last_note: String::new(),
@@ -113,10 +115,22 @@ impl Default for AppSettings {
 
 /// Replaces a prompt shipped by an earlier release with the current default.
 /// A prompt the user edited is left untouched.
-fn migrate_system_prompt(prompt: &mut String) {
+fn migrate_system_prompt(prompt: &mut String, language: Language) {
     let trimmed = prompt.trim();
     if trimmed == LEGACY_SYSTEM_PROMPT || PREVIOUS_SYSTEM_PROMPTS.contains(&trimmed) {
-        *prompt = DEFAULT_SYSTEM_PROMPT.to_string();
+        *prompt = i18n::default_system_prompt(language).to_string();
+    }
+}
+
+fn migrate_language_preference(settings: &mut AppSettings) {
+    if settings.language_selected {
+        return;
+    }
+
+    match settings.language {
+        Language::Turkish => settings.language = Language::English,
+        Language::Romanian => settings.language_selected = true,
+        Language::English => {}
     }
 }
 
@@ -137,7 +151,8 @@ impl AppSettings {
             return Self::default();
         };
         let mut settings: Self = toml::from_str(&text).unwrap_or_default();
-        migrate_system_prompt(&mut settings.ai_system_prompt);
+        migrate_language_preference(&mut settings);
+        migrate_system_prompt(&mut settings.ai_system_prompt, settings.language);
         settings
     }
 
@@ -173,18 +188,24 @@ impl AppSettings {
 #[cfg(test)]
 mod tests {
     use super::AppSettings;
-    use crate::i18n::Language;
+    use crate::i18n::{self, Language};
 
     #[test]
-    fn older_settings_without_language_default_to_turkish() {
+    fn older_settings_without_language_default_to_english() {
         let settings: AppSettings = toml::from_str("").unwrap();
-        assert_eq!(settings.language, Language::Turkish);
+        assert_eq!(settings.language, Language::English);
+        assert_eq!(
+            settings.ai_system_prompt,
+            i18n::default_system_prompt(Language::English)
+        );
     }
 
     #[test]
     fn selected_language_round_trips_through_settings() {
-        let settings: AppSettings = toml::from_str("language = \"romanian\"").unwrap();
+        let settings: AppSettings =
+            toml::from_str("language = \"romanian\"\nlanguage_selected = true").unwrap();
         assert_eq!(settings.language, Language::Romanian);
+        assert!(settings.language_selected);
         assert_eq!(
             toml::to_string(&settings)
                 .unwrap()
@@ -192,5 +213,44 @@ mod tests {
                 .find(|line| line.starts_with("language = ")),
             Some("language = \"romanian\"")
         );
+    }
+
+    #[test]
+    fn old_default_prompt_migrates_to_the_selected_language() {
+        let mut prompt =
+            "Yanıtları türkçe yaz. markdown olarak syntax kullan. rumence metinleri mavi renkte yaz. telaffuz yazma."
+                .to_string();
+        super::migrate_system_prompt(&mut prompt, Language::Romanian);
+        assert_eq!(prompt, i18n::default_system_prompt(Language::Romanian));
+    }
+
+    #[test]
+    fn legacy_turkish_default_migrates_to_english() {
+        let mut settings: AppSettings = toml::from_str(
+            "language = \"turkish\"\nai_system_prompt = \"Yanıtları türkçe yaz. markdown olarak syntax kullan. rumence metinleri mavi renkte yaz. telaffuz yazma.\"",
+        )
+        .unwrap();
+        super::migrate_language_preference(&mut settings);
+        super::migrate_system_prompt(&mut settings.ai_system_prompt, settings.language);
+        assert_eq!(settings.language, Language::English);
+        assert_eq!(
+            settings.ai_system_prompt,
+            i18n::default_system_prompt(Language::English)
+        );
+    }
+
+    #[test]
+    fn legacy_romanian_preference_is_preserved() {
+        let mut settings: AppSettings = toml::from_str("language = \"romanian\"").unwrap();
+        super::migrate_language_preference(&mut settings);
+        assert_eq!(settings.language, Language::Romanian);
+        assert!(settings.language_selected);
+    }
+
+    #[test]
+    fn custom_system_prompt_is_preserved() {
+        let mut prompt = "Keep my custom prompt".to_string();
+        super::migrate_system_prompt(&mut prompt, Language::English);
+        assert_eq!(prompt, "Keep my custom prompt");
     }
 }

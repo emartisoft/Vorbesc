@@ -1593,31 +1593,25 @@ impl VorbescApp {
                             self.notebook.save_if_dirty();
                         }
                         ui.separator();
-                        ui.horizontal(|ui| {
-                            ui.label(i18n::tr(language, "Arayüz dili"));
-                            let mut selected = self.settings.language;
-                            egui::ComboBox::from_id_salt("interface-language")
-                                .selected_text(selected.label())
-                                .show_ui(ui, |ui| {
-                                    for option in
-                                        [Language::Turkish, Language::English, Language::Romanian]
-                                    {
-                                        ui.selectable_value(&mut selected, option, option.label());
-                                    }
-                                });
-                            if selected != self.settings.language {
-                                let was_default_prompt = self.settings.ai_system_prompt.trim()
-                                    == i18n::default_system_prompt(self.settings.language);
-                                if was_default_prompt {
-                                    self.settings.ai_system_prompt =
-                                        i18n::default_system_prompt(selected).to_string();
-                                }
-                                self.settings.language = selected;
-                                self.notebook.set_language(selected);
-                                self.settings_dirty = true;
-                                self.status = i18n::tr(selected, "Hazır.").to_string();
+                        ui.label(i18n::tr(language, "Arayüz dili"));
+                        let mut selected = self.settings.language;
+                        for option in [Language::English, Language::Romanian, Language::Turkish] {
+                            ui.selectable_value(&mut selected, option, option.label());
+                        }
+                        if selected != self.settings.language {
+                            let was_default_prompt = self.settings.ai_system_prompt.trim()
+                                == i18n::default_system_prompt(self.settings.language);
+                            if was_default_prompt {
+                                self.settings.ai_system_prompt =
+                                    i18n::default_system_prompt(selected).to_string();
                             }
-                        });
+                            self.settings.language = selected;
+                            self.settings.language_selected = true;
+                            self.notebook.set_language(selected);
+                            self.settings_dirty = true;
+                            self.status = i18n::tr(selected, "Hazır.").to_string();
+                            ctx.request_repaint();
+                        }
                         ui.separator();
                         if ui.button(i18n::tr(language, "Çıkış")).clicked() {
                             ui.close_menu();
