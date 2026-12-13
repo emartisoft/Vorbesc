@@ -1,0 +1,49 @@
+[package]
+name = "vorbesc"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# SidCraft's GUI stack: eframe/egui.
+eframe = "0.31"
+# Piper TTS inference (same crates as the piper-tts prototype).
+piper-rs = "0.2.0"
+ort-sys = "2.0.0-rc.12"
+# Audio playback and WAV export.
+rodio = "0.19.0"
+hound = "3"
+# Native "save as" dialog for the WAV export.
+rfd = "0.15"
+# Reads the system clipboard for the explicit Paste button/menu item.
+arboard = "3.3"
+# Settings persistence.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+dirs = "6"
+# Ollama chat: HTTP + NDJSON streaming on a dedicated tokio thread.
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
+reqwest = { version = "0.12", features = ["json", "stream"] }
+futures-util = "0.3"
+# Markdown transcript for the AI tab: bold/italic text, coloured code blocks.
+egui_commonmark = { version = "0.20", default-features = false, features = [
+    "pulldown_cmark",
+    "better_syntax_highlighting",
+] }
+
+# Local copy of piper-rs with one fix: its 0.2.0 release decodes
+# `phoneme_id_map` as `HashMap<char, _>`, so models with multi-codepoint
+# phonemes (such as the Romanian ro_RO voices) fail to load. The vendored copy
+# keeps the same public API and performs longest-match phoneme lookup.
+[patch.crates-io]
+piper-rs = { path = "vendor/piper-rs" }
+# Local copy of egui_commonmark with one addition: inline
+# `<span style="color: …">` / `<font color="…">` text is drawn in that colour
+# instead of showing the raw tags. The public API is unchanged.
+egui_commonmark = { path = "vendor/egui_commonmark" }
+egui_commonmark_backend = { path = "vendor/egui_commonmark_backend" }
+
+# Embeds the generated Vorbesc mark into the Windows executable. The window /
+# taskbar icon is set at runtime from the same artwork in `src/icon_art.rs`.
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

@@ -1,0 +1,6 @@
+/target/
+
+# Voice models are large; keep them out of version control and download them
+# separately (see voices/README.md).
+/voices/*.onnx
+/voices/*.onnx.json
