@@ -29,6 +29,7 @@ const WARN_COLOR: Color32 = Color32::from_rgb(0xE0, 0xB0, 0x50);
 /// Background of selected transcript text. The rest of the UI keeps egui's
 /// blue selection; the chat is the only place that uses orange.
 const TRANSCRIPT_SELECTION: Color32 = Color32::from_rgb(0xF2, 0x9A, 0x35);
+const BUSY_REPAINT_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Body size of the AI transcript: the application body is 13.5, and the chat
 /// asks for two points more so long answers read comfortably.
@@ -57,6 +58,12 @@ enum LinkState {
     Checking,
     Ready,
     Failed,
+}
+
+#[derive(Clone)]
+enum TranscriptMarkdown {
+    Original,
+    Converted(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,6 +118,7 @@ pub struct VorbescApp {
     models_request: u64,
     models_error: Option<String>,
     chat: Vec<ChatMessage>,
+    transcript_markdown: Vec<Option<TranscriptMarkdown>>,
     capture_selection: bool,
     selected_text: Option<String>,
     /// Screen position and source area of the custom right-click menu, when open.
@@ -146,6 +154,7 @@ impl VorbescApp {
             Ok(chat) => (chat, None),
             Err(error) => (Vec::new(), Some(error)),
         };
+        let transcript_markdown = vec![None; chat.len()];
         let tokens = theme::apply(&cc.egui_ctx, settings.dark);
 
         let mut app = Self {
@@ -183,6 +192,7 @@ impl VorbescApp {
             models_request: 0,
             models_error: None,
             chat,
+            transcript_markdown,
             capture_selection: false,
             selected_text: None,
             selection_menu: None,
@@ -649,6 +659,7 @@ impl VorbescApp {
 
         self.ai_error = None;
         self.chat.push(ChatMessage::new("user", text));
+        self.transcript_markdown.push(None);
         self.chat_dirty = true;
         self.persist_chat_if_needed(true);
         let messages = self.build_request_messages();
@@ -661,6 +672,7 @@ impl VorbescApp {
         );
         // Placeholder that streamed tokens are appended to.
         self.chat.push(ChatMessage::new("assistant", ""));
+        self.transcript_markdown.push(None);
         self.chat_input.clear();
         self.chat_selection = None;
         self.chat_generation = Some(generation);
@@ -685,6 +697,7 @@ impl VorbescApp {
             .is_some_and(|message| message.role == "assistant" && message.content.is_empty())
         {
             self.chat.pop();
+            self.transcript_markdown.pop();
         }
         if was_busy {
             self.chat_dirty = true;
@@ -697,6 +710,7 @@ impl VorbescApp {
     fn clear_chat(&mut self) {
         self.stop_chat();
         self.chat.clear();
+        self.transcript_markdown.clear();
         self.chat_dirty = true;
         self.ai_error = None;
         self.persist_chat_if_needed(true);
@@ -721,7 +735,7 @@ impl VorbescApp {
 
     // ------------------------------------------------------------------ events
 
-    fn poll_tts(&mut self, ctx: &egui::Context) {
+    fn poll_tts(&mut self) {
         for event in self.tts.poll() {
             match event {
                 TtsEvent::Loading { generation, voice } => {
@@ -810,22 +824,20 @@ impl VorbescApp {
                 }
             }
         }
-
-        if self.busy {
-            ctx.request_repaint_after(Duration::from_millis(100));
-        }
     }
 
-    fn poll_ai(&mut self, ctx: &egui::Context) {
+    fn poll_ai(&mut self) {
         for event in self.ai.poll() {
             match event {
                 AiEvent::Token { generation, text } => {
                     if self.chat_generation == Some(generation) {
                         if let Some(last) = self.chat.last_mut() {
                             last.content.push_str(&text);
+                            if let Some(markdown) = self.transcript_markdown.last_mut() {
+                                *markdown = None;
+                            }
                             self.chat_dirty = true;
                         }
-                        ctx.request_repaint();
                     }
                 }
                 AiEvent::Done { generation } => {
@@ -835,7 +847,6 @@ impl VorbescApp {
                         self.status =
                             i18n::tr(self.settings.language, "AI yanıtı tamamlandı.").to_string();
                         self.persist_chat_if_needed(true);
-                        ctx.request_repaint();
                     }
                 }
                 AiEvent::Error {
@@ -849,7 +860,6 @@ impl VorbescApp {
                         self.status = i18n::tr(self.settings.language, "AI hatası.").to_string();
                         self.ai_error = Some(message);
                         self.persist_chat_if_needed(true);
-                        ctx.request_repaint();
                     }
                 }
                 AiEvent::Models {
@@ -864,14 +874,9 @@ impl VorbescApp {
                             None => self.ai_link = LinkState::Ready,
                         }
                         self.models_error = error;
-                        ctx.request_repaint();
                     }
                 }
             }
-        }
-
-        if self.ai_busy {
-            ctx.request_repaint_after(Duration::from_millis(60));
         }
     }
 
@@ -1224,7 +1229,7 @@ impl VorbescApp {
                                 CommonMarkViewer::new()
                                     .syntax_theme_dark("base16-ocean.dark")
                                     .syntax_theme_light("InspiredGitHub")
-                                    .show(ui, &mut self.notes_cache, &markdown);
+                                    .show(ui, &mut self.notes_cache, markdown.as_ref());
                             }
                         });
 
@@ -1697,7 +1702,7 @@ impl VorbescApp {
         egui::TopBottomPanel::bottom("status-bar").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 if self.busy || self.ai_busy {
-                    ui.spinner();
+                    ui.label(RichText::new("●").color(WARN_COLOR));
                 }
                 if let Some(error) = &self.error {
                     ui.label(RichText::new(error).color(ERROR_COLOR));
@@ -2166,6 +2171,7 @@ impl VorbescApp {
                         render_transcript(
                             ui,
                             &mut self.markdown_cache,
+                            &mut self.transcript_markdown,
                             &self.chat,
                             self.ai_busy,
                             &self.settings.ollama_model,
@@ -2707,8 +2713,8 @@ impl eframe::App for VorbescApp {
             self.selection_menu = None;
             self.selected_text = None;
         }
-        self.poll_tts(ctx);
-        self.poll_ai(ctx);
+        self.poll_tts();
+        self.poll_ai();
         self.handle_shortcuts(ctx);
 
         // Notice when a playback ends on its own so the status line stops
@@ -2735,8 +2741,12 @@ impl eframe::App for VorbescApp {
         self.save_settings_if_dirty();
         self.persist_chat_if_needed(false);
 
-        if self.busy || self.is_playing() || self.ai_busy {
-            ctx.request_repaint_after(Duration::from_millis(100));
+        if self.busy
+            || self.is_playing()
+            || self.ai_busy
+            || matches!(self.ai_link, LinkState::Checking)
+        {
+            ctx.request_repaint_after(BUSY_REPAINT_INTERVAL);
         }
         if self.notebook.dirty {
             ctx.request_repaint_after(Duration::from_millis(250));
@@ -2767,12 +2777,15 @@ impl Drop for VorbescApp {
 fn render_transcript(
     ui: &mut egui::Ui,
     cache: &mut CommonMarkCache,
+    transcript_markdown: &mut Vec<Option<TranscriptMarkdown>>,
     chat: &[ChatMessage],
     busy: bool,
     model: &str,
     language: Language,
     t: &Tokens,
 ) {
+    transcript_markdown.resize_with(chat.len(), || None);
+
     if chat.is_empty() {
         ui.add_space(28.0);
         ui.vertical_centered(|ui| {
@@ -2802,51 +2815,69 @@ fn render_transcript(
     }
 
     let last_index = chat.len().saturating_sub(1);
+    let recent_start = chat.len().saturating_sub(8);
     for (index, message) in chat.iter().enumerate() {
         let is_user = message.role == "user";
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(i18n::tr(language, if is_user { "Sen" } else { "Asistan" }))
-                    .strong()
-                    .color(if is_user { t.accent } else { t.text }),
-            );
-            if !is_user && index == last_index && busy {
-                ui.spinner();
-            }
-        });
 
-        if is_user {
-            ui.add(egui::Label::new(RichText::new(&message.content)).selectable(true));
-        } else if message.content.is_empty() {
-            if busy && index == last_index {
-                ui.label(
-                    RichText::new(i18n::tr(language, "Yanıt bekleniyor…"))
-                        .italics()
-                        .color(t.text_muted),
-                );
-            } else {
-                ui.label(
-                    RichText::new(i18n::tr(language, "(boş yanıt)"))
-                        .italics()
-                        .color(t.text_muted),
-                );
+        if index < recent_start {
+            let role = i18n::tr(language, if is_user { "Sen" } else { "Asistan" });
+            let excerpt = message
+                .content
+                .lines()
+                .find(|line| !line.trim().is_empty())
+                .unwrap_or_default();
+            let mut chars = excerpt.chars();
+            let mut summary = chars.by_ref().take(80).collect::<String>();
+            if chars.next().is_some() {
+                summary.push('…');
             }
-        } else {
-            let markdown = html::to_markdown(&message.content);
-            // Anything the converter could not turn into Markdown (an
-            // uncommon tag, for example) still reaches the viewer as clean
-            // text instead of a raw `<tag>` line.
-            let html_renderer = |ui: &mut egui::Ui, html: &str| {
-                let text = html::plain_text(html);
-                if !text.trim().is_empty() {
-                    ui.add(egui::Label::new(RichText::new(text)).selectable(true));
-                }
+            let title = if summary.is_empty() {
+                role.to_string()
+            } else {
+                format!("{role} · {summary}")
             };
-            CommonMarkViewer::new()
-                .syntax_theme_dark("base16-ocean.dark")
-                .syntax_theme_light("InspiredGitHub")
-                .render_html_fn(Some(&html_renderer))
-                .show(ui, cache, &markdown);
+            egui::CollapsingHeader::new(RichText::new(title).strong().color(if is_user {
+                t.accent
+            } else {
+                t.text
+            }))
+            .id_salt(("transcript-message", index))
+            .default_open(false)
+            .show(ui, |ui| {
+                render_transcript_message(
+                    ui,
+                    cache,
+                    transcript_markdown,
+                    index,
+                    message,
+                    is_user,
+                    index == last_index && busy,
+                    language,
+                    t,
+                );
+            });
+        } else {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(i18n::tr(language, if is_user { "Sen" } else { "Asistan" }))
+                        .strong()
+                        .color(if is_user { t.accent } else { t.text }),
+                );
+                if !is_user && index == last_index && busy {
+                    ui.label(RichText::new("●").color(WARN_COLOR));
+                }
+            });
+            render_transcript_message(
+                ui,
+                cache,
+                transcript_markdown,
+                index,
+                message,
+                is_user,
+                index == last_index && busy,
+                language,
+                t,
+            );
         }
 
         if index + 1 < chat.len() {
@@ -2854,6 +2885,55 @@ fn render_transcript(
             ui.separator();
             ui.add_space(6.0);
         }
+    }
+}
+
+fn render_transcript_message(
+    ui: &mut egui::Ui,
+    cache: &mut CommonMarkCache,
+    transcript_markdown: &mut [Option<TranscriptMarkdown>],
+    index: usize,
+    message: &ChatMessage,
+    is_user: bool,
+    busy: bool,
+    language: Language,
+    t: &Tokens,
+) {
+    if is_user {
+        ui.add(egui::Label::new(RichText::new(&message.content)).selectable(true));
+    } else if message.content.is_empty() {
+        let text = if busy {
+            "Yanıt bekleniyor…"
+        } else {
+            "(boş yanıt)"
+        };
+        ui.label(
+            RichText::new(i18n::tr(language, text))
+                .italics()
+                .color(t.text_muted),
+        );
+    } else {
+        if transcript_markdown[index].is_none() {
+            transcript_markdown[index] = Some(match html::to_markdown(&message.content) {
+                std::borrow::Cow::Borrowed(_) => TranscriptMarkdown::Original,
+                std::borrow::Cow::Owned(markdown) => TranscriptMarkdown::Converted(markdown),
+            });
+        }
+        let markdown = match transcript_markdown[index].as_ref() {
+            Some(TranscriptMarkdown::Converted(markdown)) => markdown.as_str(),
+            Some(TranscriptMarkdown::Original) | None => message.content.as_str(),
+        };
+        let html_renderer = |ui: &mut egui::Ui, html: &str| {
+            let text = html::plain_text(html);
+            if !text.trim().is_empty() {
+                ui.add(egui::Label::new(RichText::new(text)).selectable(true));
+            }
+        };
+        CommonMarkViewer::new()
+            .syntax_theme_dark("base16-ocean.dark")
+            .syntax_theme_light("InspiredGitHub")
+            .render_html_fn(Some(&html_renderer))
+            .show(ui, cache, markdown);
     }
 }
 

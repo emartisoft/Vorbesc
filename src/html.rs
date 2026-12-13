@@ -7,8 +7,14 @@
 // viewer runs; fenced code blocks are copied through untouched so HTML samples
 // in code stay code.
 
+use std::borrow::Cow;
+
 /// Converts a model reply that may contain HTML into Markdown.
-pub fn to_markdown(input: &str) -> String {
+pub fn to_markdown(input: &str) -> Cow<'_, str> {
+    if !input.contains('<') && !input.contains('&') {
+        return Cow::Borrowed(input);
+    }
+
     let mut out = String::with_capacity(input.len());
     let mut rest = input;
     let mut in_fence = false;
@@ -134,7 +140,7 @@ pub fn to_markdown(input: &str) -> String {
         }
     }
 
-    decode_entities(&out)
+    Cow::Owned(decode_entities(&out))
 }
 
 #[derive(Default)]
@@ -600,7 +606,20 @@ fn decode_entities(input: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
+
     use super::to_markdown;
+
+    #[test]
+    fn plain_markdown_borrows_without_copying() {
+        let input = "## Markdown reply\n\nA normal line.";
+        assert!(matches!(to_markdown(input), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn decodes_entities_without_html_tags() {
+        assert_eq!(to_markdown("Tom &amp; Jerry"), "Tom & Jerry");
+    }
 
     #[test]
     fn converts_html_tables_to_valid_markdown_tables() {
