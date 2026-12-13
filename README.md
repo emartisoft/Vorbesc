@@ -31,8 +31,8 @@ right-hand panel, opened from the slim icon rail.
 - **Save as WAV…** writes the same text to a 16-bit mono WAV file.
 - The **AI** panel streams requests to Ollama's `/api/chat` endpoint. Replies
   render as Markdown (including bold, italics, lists, and syntax-highlighted
-  code blocks). HTML replies are rendered as well; tables use equal-width
-  columns and long cell content wraps within each column. Romanian character
+  code blocks). HTML replies are rendered as well; tables use readable minimum
+  column widths, and wide tables can be scrolled horizontally. Romanian character
   buttons below the message box insert characters at the cursor. **Stop**
   cancels a streaming response; **Clear chat** removes the conversation
   history.

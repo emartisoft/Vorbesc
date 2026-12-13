@@ -11,6 +11,14 @@ use egui_commonmark_backend::misc::*;
 use egui_commonmark_backend::pulldown::*;
 use pulldown_cmark::{CowStr, HeadingLevel};
 
+const MIN_TABLE_COLUMN_WIDTH: f32 = 200.0;
+
+fn table_column_width(available_width: f32, spacing: f32, column_count: usize) -> f32 {
+    let column_count = column_count.max(1);
+    ((available_width - spacing * column_count.saturating_sub(1) as f32) / column_count as f32)
+        .max(MIN_TABLE_COLUMN_WIDTH)
+}
+
 /// Newline logic is constructed by the following:
 /// All elements try to insert a newline before them (if they are allowed)
 /// and end their own line.
@@ -462,10 +470,8 @@ impl CommonMarkViewerInternal {
                     .max(rows.iter().map(Vec::len).max().unwrap_or_default())
                     .max(1);
                 let spacing = ui.spacing().item_spacing;
-                let column_width = ((ui.available_width()
-                    - spacing.x * column_count.saturating_sub(1) as f32)
-                    / column_count as f32)
-                    .max(1.0);
+                let column_width =
+                    table_column_width(ui.available_width(), spacing.x, column_count);
 
                 egui::Grid::new(id)
                     .num_columns(column_count)
@@ -474,24 +480,7 @@ impl CommonMarkViewerInternal {
                     .spacing(spacing)
                     .striped(true)
                     .show(ui, |ui| {
-                    for col in header {
-                        ui.horizontal(|ui| {
-                            for (e, src_span) in col {
-                                let tmp_start =
-                                    std::mem::replace(&mut self.line.should_start_newline, false);
-                                let tmp_end =
-                                    std::mem::replace(&mut self.line.should_end_newline, false);
-                                self.event(ui, e, src_span, cache, options, max_width);
-                                self.line.should_start_newline = tmp_start;
-                                self.line.should_end_newline = tmp_end;
-                            }
-                        });
-                    }
-
-                    ui.end_row();
-
-                    for row in rows {
-                        for col in row {
+                        for col in header {
                             ui.horizontal(|ui| {
                                 for (e, src_span) in col {
                                     let tmp_start = std::mem::replace(
@@ -508,8 +497,29 @@ impl CommonMarkViewerInternal {
                         }
 
                         ui.end_row();
-                    }
-                });
+
+                        for row in rows {
+                            for col in row {
+                                ui.horizontal(|ui| {
+                                    for (e, src_span) in col {
+                                        let tmp_start = std::mem::replace(
+                                            &mut self.line.should_start_newline,
+                                            false,
+                                        );
+                                        let tmp_end = std::mem::replace(
+                                            &mut self.line.should_end_newline,
+                                            false,
+                                        );
+                                        self.event(ui, e, src_span, cache, options, max_width);
+                                        self.line.should_start_newline = tmp_start;
+                                        self.line.should_end_newline = tmp_end;
+                                    }
+                                });
+                            }
+
+                            ui.end_row();
+                        }
+                    });
             });
 
             self.is_table = false;
@@ -613,11 +623,7 @@ impl CommonMarkViewerInternal {
                 }
                 Some(SpanTag::Close) => {
                     self.span_colors.pop();
-                    self.text_style.color = self
-                        .span_colors
-                        .iter()
-                        .rev()
-                        .find_map(|color| *color);
+                    self.text_style.color = self.span_colors.iter().rev().find_map(|color| *color);
                 }
                 None => self.event_text(CowStr::from(tag.to_string()), ui),
             }
@@ -995,4 +1001,20 @@ fn parse_hex(hex: &str) -> Option<egui::Color32> {
         _ => return None,
     };
     Some(egui::Color32::from_rgb(r, g, b))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{table_column_width, MIN_TABLE_COLUMN_WIDTH};
+
+    #[test]
+    fn narrow_transcript_keeps_table_columns_readable() {
+        assert_eq!(table_column_width(360.0, 8.0, 3), MIN_TABLE_COLUMN_WIDTH);
+    }
+
+    #[test]
+    fn wide_transcript_distributes_table_width_evenly() {
+        assert_eq!(table_column_width(620.0, 10.0, 3), 200.0);
+        assert_eq!(table_column_width(800.0, 10.0, 3), 260.0);
+    }
 }

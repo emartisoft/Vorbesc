@@ -2141,7 +2141,7 @@ impl VorbescApp {
                     self.selection_menu = Some((pos, SelectionArea::Transcript));
                 }
 
-                egui::ScrollArea::vertical()
+                egui::ScrollArea::both()
                     .id_salt("ai-transcript")
                     .stick_to_bottom(true)
                     .max_height(transcript_height)

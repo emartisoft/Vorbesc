@@ -37,9 +37,9 @@ egui_commonmark = { version = "0.20", default-features = false, features = [
 # keeps the same public API and performs longest-match phoneme lookup.
 [patch.crates-io]
 piper-rs = { path = "vendor/piper-rs" }
-# Local copy of egui_commonmark with one addition: inline
-# `<span style="color: …">` / `<font color="…">` text is drawn in that colour
-# instead of showing the raw tags. The public API is unchanged.
+# Local copy of egui_commonmark with inline HTML colour rendering and readable
+# minimum table-column widths for horizontally scrollable chat transcripts.
+# The public API is unchanged.
 egui_commonmark = { path = "vendor/egui_commonmark" }
 egui_commonmark_backend = { path = "vendor/egui_commonmark_backend" }
 
